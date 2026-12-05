@@ -43,6 +43,7 @@ CLI/環境変数の上書きを適用する（§11）。
 | `with_defaults` | `fn with_defaults(self, cfg: Cfg) -> Self` | `Cfg::default()` | `config.json` 初回生成時の既定値一式を丸ごと差し替え |
 | `with_fallback` | `fn with_fallback(self, f: FallbackFn) -> Self` | `None` | `state.json` が無い/空/壊れている時に呼ぶ関数を登録 |
 | `with_tray_enabled` | `fn with_tray_enabled(self, enabled: bool) -> Self` | `None`（＝config/既定に従う） | トレイ表示を**config より優先して強制**（`--no-tray` 相当）。既存 config があっても確実に効く |
+| `with_http_port` | `fn with_http_port(self, port: u16) -> Self` | `None`（＝config の `http_port`） | ローカル HTTP 制御APIのポートを**config より優先して強制**（`--http-port` 相当）。`0` で無効 |
 
 個別パス指定（`with_*_path`）は `with_base_dir`/`with_file_names` より**優先**される
 （`Paths::resolve` が個別指定→base_dir+ファイル名の順で解決）。
@@ -106,6 +107,8 @@ pub fn run(info: AppInfo);
 | `hide_on_fullscreen` | `bool` | `true` |
 | `tray_emoji`/`tray_color`/`tray_tip` | `String` | `"📊"`/`"#4C8DEC"`/`"tbwidget"` |
 | `tray_enabled` | `bool` | `true`（false でトレイアイコンを出さない＝二重化回避） |
+| `http_port` | `u16` | `0`（HTTP 制御API のポート。0=無効。起動時に1回参照） |
+| `http_token` | `String` | `""`（空=認証なし/127.0.0.1限定。非空なら `X-Token` か `?t=` 一致が必要） |
 | `extra` | `serde_json::Map<String, Value>`（`#[serde(flatten)]`） | `{}` |
 
 `extra` はアプリ固有キー（例: `show_cpu`/`cpu_label`）を未知キーのまま保持する前方互換
@@ -222,6 +225,10 @@ pub fn apply_cli_env(info: AppInfo) -> AppInfo;
 | `--state PATH` | `TBWIDGET_STATE` | `state_path` |
 | `--log PATH` | `TBWIDGET_LOG` | `log_path` |
 | `--no-tray`（値を取らない） | `TBWIDGET_NO_TRAY`（`1`/`true`/`yes`/`on`） | `tray_enabled_override = Some(false)` |
+| `--http-port N` | `TBWIDGET_HTTP_PORT` | `http_port_override = Some(N)`（ローカル HTTP 制御APIを 127.0.0.1:N で起動） |
+
+HTTP 制御API（エンドポイント・認証）の詳細は [`../README.md`](../README.md) の
+「API で制御する（ローカル HTTP）」節を参照。
 
 > `--no-tray`/`TBWIDGET_NO_TRAY` は **config の `tray_enabled` より優先する実行時強制**で、
 > 既存の `config.json` に `"tray_enabled": true` があっても確実にトレイを抑止する

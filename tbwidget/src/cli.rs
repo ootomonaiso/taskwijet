@@ -12,6 +12,7 @@
 //! | `--state PATH`  | `TBWIDGET_STATE`   | state.json の絶対パス |
 //! | `--log PATH`    | `TBWIDGET_LOG`     | ログの絶対パス |
 //! | `--no-tray`     | `TBWIDGET_NO_TRAY` | トレイアイコンを出さない（config より優先する実行時強制。ファイルは書き換えない） |
+//! | `--http-port N` | `TBWIDGET_HTTP_PORT` | ローカル HTTP 制御APIを 127.0.0.1:N で起動（config より優先） |
 
 use std::path::PathBuf;
 
@@ -44,6 +45,11 @@ pub fn apply_cli_env(mut app: AppInfo) -> AppInfo {
     if std::env::var("TBWIDGET_NO_TRAY").map(|v| is_truthy(&v)).unwrap_or(false) {
         app.tray_enabled_override = Some(false);
     }
+    if let Ok(v) = std::env::var("TBWIDGET_HTTP_PORT") {
+        if let Ok(p) = v.trim().parse::<u16>() {
+            app.http_port_override = Some(p);
+        }
+    }
 
     // --- CLI 引数（`--key value` と、値を取らない `--no-tray`）---
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -60,6 +66,12 @@ pub fn apply_cli_env(mut app: AppInfo) -> AppInfo {
             "--state" => took = set_path(&mut app.state_path, val),
             "--log" => took = set_path(&mut app.log_path, val),
             "--no-tray" => app.tray_enabled_override = Some(false),
+            "--http-port" => {
+                if let Some(v) = val.as_ref().and_then(|s| s.trim().parse::<u16>().ok()) {
+                    app.http_port_override = Some(v);
+                    took = true;
+                }
+            }
             _ => {}
         }
         i += if took { 2 } else { 1 };

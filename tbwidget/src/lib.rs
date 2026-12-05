@@ -14,6 +14,7 @@
 
 mod cli;
 mod engine;
+mod http;
 mod paths;
 mod render;
 mod schema;
@@ -53,6 +54,9 @@ pub struct AppInfo {
     /// `Some(v)` のとき、既存 config.json の `tray_enabled` に関わらず実行時に `v` を使う
     /// （config ファイル自体は書き換えない）。`None` なら config/既定に従う。
     pub tray_enabled_override: Option<bool>,
+    /// HTTP 制御APIのポートを config より優先して強制する（`--http-port` 等）。
+    /// `Some(p)` のとき config の `http_port` に関わらず起動時に `p` を使う。
+    pub http_port_override: Option<u16>,
 }
 
 impl AppInfo {
@@ -72,6 +76,7 @@ impl AppInfo {
             defaults: Cfg::default(),
             fallback: None,
             tray_enabled_override: None,
+            http_port_override: None,
         }
     }
 
@@ -123,6 +128,11 @@ impl AppInfo {
         self.tray_enabled_override = Some(enabled);
         self
     }
+    /// HTTP 制御APIのポートを config より優先して強制する（`--http-port` 相当）。
+    pub fn with_http_port(mut self, port: u16) -> Self {
+        self.http_port_override = Some(port);
+        self
+    }
 
     fn resolve_paths(&self) -> Paths {
         Paths::resolve(
@@ -138,6 +148,16 @@ impl AppInfo {
     }
 }
 
+/// HTTP 制御APIで push された表示状態（ファイル/フォールバックより優先）。
+pub(crate) struct PushedState {
+    pub widgets: Vec<Widget>,
+    pub visible: bool,
+    pub dock: Option<String>,
+    pub opacity: Option<u8>,
+    /// GET /state で返すための元 JSON。
+    pub raw: String,
+}
+
 /// エンジンの実行時状態（グローバルに1個）。
 pub(crate) struct App {
     pub cfg: Cfg,
@@ -146,6 +166,10 @@ pub(crate) struct App {
     pub fallback: Option<FallbackFn>,
     /// `AppInfo::tray_enabled_override` の実行時コピー。load_cfg が毎回適用する。
     pub tray_override: Option<bool>,
+    /// `AppInfo::http_port_override` の実行時コピー。run_window が起動時に参照する。
+    pub http_port_override: Option<u16>,
+    /// HTTP 制御APIで push された状態（Some の間はファイル/フォールバックを無視）。
+    pub pushed: Option<PushedState>,
     pub mtime: Option<SystemTime>,
     pub dragging: bool,
     pub drag_off: (i32, i32),
@@ -236,9 +260,50 @@ fn apply_display_overrides(
     }
 }
 
+/// HTTP 制御APIで push された状態を保存する（ファイル/フォールバックより優先される）。
+/// 解釈できない JSON のときは `false`。
+pub(crate) fn apply_pushed_state(raw: &str) -> bool {
+    let st: StateIn = match serde_json::from_str(raw) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    let visible = st.visible.unwrap_or(true);
+    let dock = st.dock.clone();
+    let opacity = st.opacity.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let widgets = st.into_widgets();
+    let mut a = APP.get().unwrap().lock().unwrap();
+    a.pushed = Some(PushedState { widgets, visible, dock, opacity, raw: raw.to_string() });
+    true
+}
+
+/// HTTP 制御を解除し、ファイル/フォールバック表示へ戻す。
+pub(crate) fn clear_pushed() {
+    APP.get().unwrap().lock().unwrap().pushed = None;
+}
+
+/// GET /state 用に、直近 push された生 JSON を返す。
+pub(crate) fn pushed_raw() -> Option<String> {
+    APP.get().unwrap().lock().unwrap().pushed.as_ref().map(|p| p.raw.clone())
+}
+
 /// state.json を読む（あれば優先）。無ければ fallback、どちらも無ければ空。
 /// visible/dock/opacity の上書きも反映する。
+/// HTTP push が有効な間は、それをファイル/フォールバックより優先する。
 pub(crate) fn refresh_metrics() {
+    // HTTP push 優先（Some の間はファイル/フォールバックを読まない）。
+    {
+        let mut a = APP.get().unwrap().lock().unwrap();
+        if a.pushed.is_some() {
+            let (widgets, visible, dock, opacity) = {
+                let p = a.pushed.as_ref().unwrap();
+                (p.widgets.clone(), p.visible, p.dock.clone(), p.opacity)
+            };
+            a.cached = widgets;
+            apply_display_overrides(&mut a, visible, dock, opacity);
+            return;
+        }
+    }
+
     let (path, fallback, cfg) = {
         let a = APP.get().unwrap().lock().unwrap();
         (a.paths.state.clone(), a.fallback, a.cfg.clone())
@@ -288,6 +353,8 @@ pub fn run(info: AppInfo) {
             paths,
             fallback: info.fallback,
             tray_override: info.tray_enabled_override,
+            http_port_override: info.http_port_override,
+            pushed: None,
             mtime: None,
             dragging: false,
             drag_off: (0, 0),

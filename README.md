@@ -92,6 +92,40 @@ Rust を書かずに「単体 exe ＋外部プロデューサ」で済ませた�
 tbwidget-runner.exe --app-id MyApp --state C:\myapp\widget.json
 ```
 
+## API で制御する（ローカル HTTP）
+
+`state.json` を書く代わりに、**ローカル HTTP で表示をリアルタイム更新**できる。
+`http_port` を指定して起動すると `127.0.0.1:port` で待ち受け、`POST /state` に
+state.json と同じ形の JSON を送るだけ（ファイル不要・即再描画）。
+
+```powershell
+# ポート指定で起動（config.json を書かずに試せる）
+tbwidget-runner --http-port 8899
+```
+
+```bash
+# どの言語からでも1行で更新
+curl -X POST http://127.0.0.1:8899/state -d '{"widgets":[
+  {"type":"chip","label":"Build","value":"OK","fg":"#3BA55D"},
+  {"type":"spark","values":[2,5,3,8,6,4,9],"style":"area","min":0,"max":10,"fg":"#4C8DEC"}
+]}'
+
+curl http://127.0.0.1:8899/state      # 直近 push した内容を取得
+curl -X DELETE http://127.0.0.1:8899/state   # 制御を解除し state.json/フォールバックへ戻す
+```
+
+| メソッド | パス | 説明 |
+|---|---|---|
+| `POST` | `/state` | body の JSON（`{"widgets":[...]}`、`visible`/`dock`/`opacity` も可）で更新 |
+| `DELETE` | `/state` | HTTP 制御を解除し、`state.json`/フォールバック表示へ戻す |
+| `GET` | `/state` | 直近 push した JSON を返す |
+| `GET` | `/healthz` | 稼働確認（`{"ok":true}`） |
+
+- `127.0.0.1` 限定で待ち受ける。共有PCでは config.json の `http_token` を設定すると、
+  `X-Token` ヘッダまたは `?t=トークン` が一致しないと `403`。
+- config.json で常時有効化するには `"http_port": 8899`（起動時に1回参照。変更は再起動で反映）。
+- CORS 許可済みなのでブラウザの `fetch` からも叩ける。
+
 ---
 
 ## 1. 入手 / ビルド

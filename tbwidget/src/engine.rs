@@ -43,6 +43,8 @@ use crate::{cfg_clone, cfg_mtime, cfg_path, load_cfg, log, save_cfg, AppInfo, AP
 
 const TIMER_ID: usize = 1;
 const WM_TRAY: u32 = WM_APP + 1;
+/// HTTP 制御スレッドが「push したので即再描画して」と UI スレッドへ投げる通知。
+pub(crate) const WM_PUSH: u32 = WM_APP + 2;
 const TRAY_UID: u32 = 1;
 const ID_REDOCK: usize = 10;
 const ID_OPENCFG: usize = 11;
@@ -385,16 +387,20 @@ unsafe fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             LRESULT(0)
         }
         WM_TIMER => {
+            // `cfg_mtime()` は内部で APP を lock する。APP の guard を保持したまま呼ぶと
+            // 非再入 Mutex の自己デッドロックになるため、必ずロック外で先に取得する。
+            let mt = cfg_mtime();
             let changed = {
                 let app = APP.get().unwrap().lock().unwrap();
-                cfg_mtime() != app.mtime
+                mt != app.mtime
             };
             if changed {
                 let c = load_cfg();
+                let new_mt = cfg_mtime();
                 {
                     let mut app = APP.get().unwrap().lock().unwrap();
                     app.cfg = c;
-                    app.mtime = cfg_mtime();
+                    app.mtime = new_mt;
                 }
                 apply_all(hwnd);
             }
@@ -435,6 +441,22 @@ unsafe fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let ev = (lp.0 as u32) & 0xffff;
             if ev == WM_RBUTTONUP || ev == WM_CONTEXTMENU {
                 show_tray_menu(hwnd);
+            }
+            LRESULT(0)
+        }
+        // HTTP 制御で push された → 次 tick を待たず即再描画する。
+        m if m == WM_PUSH => {
+            crate::refresh_metrics();
+            let (dock, dragging, hidden_state) = {
+                let app = APP.get().unwrap().lock().unwrap();
+                (app.cfg.dock.clone(), app.dragging, app.hidden_state)
+            };
+            if !hidden_state {
+                if dock == "taskbar" && !dragging {
+                    let cfg = cfg_clone();
+                    apply_geometry(hwnd, &cfg);
+                }
+                let _ = InvalidateRect(hwnd, None, FALSE);
             }
             LRESULT(0)
         }
@@ -518,6 +540,18 @@ pub(crate) fn run_window(info: AppInfo) {
             log("tray added, entering loop");
         } else {
             log("tray disabled, entering loop");
+        }
+
+        // HTTP 制御API（有効なら 127.0.0.1:port で待ち受け）。
+        let (http_port, http_token) = {
+            let app = APP.get().unwrap().lock().unwrap();
+            (
+                app.http_port_override.unwrap_or(app.cfg.http_port),
+                app.cfg.http_token.clone(),
+            )
+        };
+        if http_port > 0 {
+            crate::http::start(http_port, http_token, hwnd.0 as isize);
         }
 
         let mut msg = MSG::default();

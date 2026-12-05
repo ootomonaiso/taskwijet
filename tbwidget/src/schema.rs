@@ -48,6 +48,12 @@ pub struct Cfg {
     /// トレイアイコンを出すか。自前トレイを持つ別アプリに組み込むときは false にして
     /// トレイ二重化を避ける（既定 true）。
     pub tray_enabled: bool,
+    /// ローカル HTTP 制御API を待ち受けるポート（0=無効）。`http://127.0.0.1:port` に
+    /// POST /state すると表示内容を更新できる。起動時に1回だけ参照（変更は再起動で反映）。
+    pub http_port: u16,
+    /// HTTP 制御API のトークン。空なら認証なし（127.0.0.1 限定）。非空なら
+    /// `X-Token` ヘッダまたは `?t=` クエリで一致が必要。
+    pub http_token: String,
     /// アプリ固有の追加設定（例: show_cpu / cpu_label 等）。
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -82,6 +88,8 @@ impl Default for Cfg {
             tray_color: "#4C8DEC".into(),
             tray_tip: "tbwidget".into(),
             tray_enabled: true,
+            http_port: 0,
+            http_token: String::new(),
             extra: serde_json::Map::new(),
         }
     }
