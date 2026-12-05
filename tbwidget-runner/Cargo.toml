@@ -1,0 +1,15 @@
+[package]
+name = "tbwidget-runner"
+version = "0.1.0"
+edition = "2021"
+description = "Brand-neutral standalone runner for the tbwidget taskbar engine (driven by an external state.json producer)"
+authors = ["ootomonaiso"]
+repository = "https://github.com/ootomonaiso/taskwijet"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "tbwidget-runner"
+path = "src/main.rs"
+
+[dependencies]
+tbwidget = { path = "../tbwidget" }
