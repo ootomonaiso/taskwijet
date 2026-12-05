@@ -24,6 +24,30 @@ Windows のタスクバー上（トレイの左）に、最前面レイヤード
 Rust から埋め込む際の公開関数・型のシグネチャ単位リファレンスは
 [`docs/API.md`](docs/API.md) を参照。
 
+## すぐ使う: システムモニタ（`tbwidget-sysmon`）
+
+外部プロデューサを書かなくても、`tbwidget-sysmon.exe` を起動するだけで、タスクバーに
+**時計 / CPU（使用率＋ミニグラフ）/ RAM / ネットワーク上下速度 / バッテリー**を表示する。
+
+```powershell
+Start-Process "target\release\tbwidget-sysmon.exe"
+```
+
+表示項目は `%APPDATA%\tbwidget-sysmon\config.json` の追加キーで切り替えられる（既定は全オン）:
+
+| キー | 既定 | 意味 |
+|---|---|---|
+| `show_clock` | `true` | 時計（HH:MM） |
+| `show_cpu` | `true` | CPU 使用率チップ |
+| `cpu_spark` | `true` | CPU 履歴のミニグラフ（area） |
+| `show_ram` | `true` | RAM 使用率ゲージ |
+| `show_net` | `true` | ネットワーク↓↑速度 |
+| `show_battery` | `true` | バッテリー残量（無い機器では自動で非表示） |
+| `cpu_label` / `ram_label` | `"CPU"` / `"RAM"` | ラベル文字列 |
+
+CPU のミニグラフは下記 `spark` ウィジェットを使っている。`tbwidget-sysmon` は
+`tbwidget` の薄い利用例でもあり、`src/main.rs` を読めば自作モニタの作り方がわかる。
+
 ---
 
 ## 0. 構成（cargo workspace）
@@ -40,6 +64,8 @@ taskwijet/
     src/engine.rs     … Win32 本体（窓・追従・ドラッグ・トレイ・ループ）
   tbwidget-runner/    … ブランド中立の汎用ランナー（任意アプリの外部プロデューサ用）
     src/main.rs       … 既定 app-id = tbwidget。内蔵フォールバックは持たない
+  tbwidget-sysmon/    … すぐ使えるシステムモニタ（CPU/RAM/ネット/時計/バッテリー）
+    src/main.rs       … sysinfo でフォールバックを実装した tbwidget の利用例
 ```
 
 - **`tbwidget`** … 他プロジェクトから `tbwidget = { path = "..." }` で組み込める汎用エンジン。
@@ -47,6 +73,8 @@ taskwijet/
   ランナー。既定で `%APPDATA%\tbwidget\{config,state,log}.json` を読み書きし、state.json が
   無いときは控えめなプレースホルダを描く（アプリ固有の内蔵表示は持たない）。CLI/環境変数で
   差し替え可能。
+- **`tbwidget-sysmon`** … 外部プロデューサ不要で CPU/RAM/ネット/時計/バッテリーを表示する
+  “すぐ使える”システムモニタ（上記「すぐ使う」節）。`tbwidget` の実装例も兼ねる。
 
 ### 最小の組み込み例（他アプリ）
 
@@ -187,7 +215,12 @@ tbwidget-runner --app-id MyApp --data-dir C:\myapp --state C:\myapp\widget.json
 | `bar` | `ratio`, `fg?`, `track?` | 単独の水平バー |
 | `dot` | `fg?` | 状態ドット（丸） |
 | `icon` | `glyph`, `fg?` | 絵文字/記号1文字 |
+| `spark` | `values`, `style?`, `fg?`, `track?`, `min?`, `max?`, `width?` | ミニグラフ（折れ線/エリア/バー） |
 | `sep` | — | 縦の区切り線 |
+
+`spark` の `style` は `"line"`（既定）/ `"area"` / `"bars"`。`min`/`max` 省略時は `values` の
+最小・最大で自動スケール（CPU% 等は `"min":0,"max":100` で固定推奨）。`width` は px、`0`=自動。
+例: `{"type":"spark","values":[12,20,35,28,60,45],"style":"area","min":0,"max":100,"fg":"#4C8DEC"}`
 
 - `fg`/`track` は色解決済みの `#RRGGBB`。**色の判断は書き手の責任**（省略で既定色）。
 - `fg` 省略時: text/chip/icon は `text_color`、gauge/bar/dot は `accent_color`、track は `muted_color`。

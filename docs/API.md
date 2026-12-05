@@ -125,7 +125,12 @@ pub fn run(info: AppInfo);
 | `Bar` | `"bar"` | `ratio: f32`, `fg: String`, `track: String` |
 | `Dot` | `"dot"` | `fg: String` |
 | `Icon` | `"icon"` | `glyph: String`, `fg: String` |
+| `Spark` | `"spark"` | `values: Vec<f32>`, `fg: String`, `track: String`, `style: String`, `min: Option<f32>`, `max: Option<f32>`, `width: i32` |
 | `Sep` | `"sep"` | （無し） |
+
+`Spark` はミニグラフ。`style` は `"line"`（既定）/ `"area"` / `"bars"`。`min`/`max` を
+省略するとエンジンが `values` の最小・最大で自動スケールする（CPU% のように固定レンジで
+見せたいときは `min:0, max:100` を渡す）。`width` は px 幅、`0` で点数に応じて自動。
 
 `Widget` は `Deserialize` のみ（エンジン内部での消費専用。呼び出し側がこの型を直接構築
 して返すのは `FallbackFn` の戻り値としてのみ — その場合は `Serialize` が無いため `state.json`

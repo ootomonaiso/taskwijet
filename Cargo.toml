@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["tbwidget", "tbwidget-runner"]
+members = ["tbwidget", "tbwidget-runner", "tbwidget-sysmon"]
 
 [profile.release]
 opt-level = "z"

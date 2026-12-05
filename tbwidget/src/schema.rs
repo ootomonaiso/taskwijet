@@ -158,6 +158,31 @@ pub enum Widget {
         #[serde(default)]
         fg: String,
     },
+    /// ミニグラフ（折れ線/エリア/バー）。`values` を左→右に並べて描く。
+    /// 時系列（CPU 履歴など）や分布の“スパークライン”向け。
+    Spark {
+        /// 描画する数値列（左→右）。空なら何も描かない。
+        #[serde(default)]
+        values: Vec<f32>,
+        /// 線/バー/塗りの色（省略時 accent_color）。
+        #[serde(default)]
+        fg: String,
+        /// ベースライン（軸）の色（省略時 muted_color）。
+        #[serde(default)]
+        track: String,
+        /// "line"（既定）/ "area" / "bars"。
+        #[serde(default)]
+        style: String,
+        /// スケール下限（省略時は values の最小で自動）。
+        #[serde(default)]
+        min: Option<f32>,
+        /// スケール上限（省略時は values の最大で自動）。
+        #[serde(default)]
+        max: Option<f32>,
+        /// 描画幅(px)。0 で自動（点数に応じて決定）。
+        #[serde(default)]
+        width: i32,
+    },
     /// 縦の区切り線。
     Sep,
 }
@@ -249,6 +274,22 @@ mod tests {
         assert_eq!(w.len(), 7);
         assert!(matches!(w[0], Widget::Chip { .. }));
         assert!(matches!(w[6], Widget::Sep));
+    }
+
+    #[test]
+    fn parses_spark() {
+        let s = r##"{"widgets":[{"type":"spark","values":[1,2,3,4],"style":"area","max":100}]}"##;
+        let w = serde_json::from_str::<StateIn>(s).unwrap().into_widgets();
+        assert_eq!(w.len(), 1);
+        match &w[0] {
+            Widget::Spark { values, style, max, min, .. } => {
+                assert_eq!(values.len(), 4);
+                assert_eq!(style, "area");
+                assert_eq!(*max, Some(100.0));
+                assert_eq!(*min, None);
+            }
+            _ => panic!("expected spark"),
+        }
     }
 
     #[test]

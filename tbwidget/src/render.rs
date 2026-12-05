@@ -6,12 +6,13 @@
 use crate::schema::{color_or, parse_color, Cfg, Widget};
 use crate::{cached_widgets, cfg_clone};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{COLORREF, RECT};
+use windows::Win32::Foundation::{COLORREF, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateCompatibleDC, CreateFontW, CreateSolidBrush, DeleteDC, DeleteObject,
-    DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject, SelectObject, SetBkMode,
-    SetTextColor, DRAW_TEXT_FORMAT, DT_BOTTOM, DT_CALCRECT, DT_CENTER, DT_LEFT,
-    DT_SINGLELINE, DT_TOP, DT_VCENTER, HDC, HFONT, HGDIOBJ, NULL_PEN, PAINTSTRUCT, TRANSPARENT,
+    BeginPaint, CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DeleteDC,
+    DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject, Polygon, Polyline,
+    SelectObject, SetBkMode, SetTextColor, DRAW_TEXT_FORMAT, DT_BOTTOM, DT_CALCRECT, DT_CENTER,
+    DT_LEFT, DT_SINGLELINE, DT_TOP, DT_VCENTER, HDC, HFONT, HGDIOBJ, NULL_PEN, PAINTSTRUCT,
+    PS_SOLID, TRANSPARENT,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
@@ -105,6 +106,14 @@ unsafe fn measure_widget(memdc: HDC, fonts: &Fonts, cfg: &Cfg, dpi: i32, w: &Wid
         Widget::Dot { .. } => sc(12),
         Widget::Sep => sc(9),
         Widget::Bar { .. } => sc(44),
+        Widget::Spark { width, values, .. } => {
+            if *width > 0 {
+                sc(*width)
+            } else {
+                let n = values.len().max(1) as i32;
+                (n * sc(2)).clamp(sc(28), sc(64))
+            }
+        }
         Widget::Chip { label, value, .. } => {
             if stacked {
                 text_w(memdc, fonts.label, label).max(val_reserved(memdc, fonts.value, cfg, value))
@@ -185,6 +194,126 @@ unsafe fn fill_rect(hdc: HDC, r: &RECT, col: COLORREF) {
     let brush = CreateSolidBrush(col);
     FillRect(hdc, r, brush);
     let _ = DeleteObject(HGDIOBJ(brush.0));
+}
+
+/// 折れ線を描く（ペンを都度作って破棄）。
+unsafe fn draw_polyline(hdc: HDC, pts: &[POINT], col: COLORREF, width_px: i32) {
+    let pen = CreatePen(PS_SOLID, width_px.max(1), col);
+    let old = SelectObject(hdc, HGDIOBJ(pen.0));
+    let _ = Polyline(hdc, pts);
+    SelectObject(hdc, old);
+    let _ = DeleteObject(HGDIOBJ(pen.0));
+}
+
+/// 塗りつぶし多角形（枠なし）。
+unsafe fn fill_polygon(hdc: HDC, pts: &[POINT], col: COLORREF) {
+    let brush = CreateSolidBrush(col);
+    let old_b = SelectObject(hdc, HGDIOBJ(brush.0));
+    let old_p = SelectObject(hdc, GetStockObject(NULL_PEN));
+    let _ = Polygon(hdc, pts);
+    SelectObject(hdc, old_b);
+    SelectObject(hdc, old_p);
+    let _ = DeleteObject(HGDIOBJ(brush.0));
+}
+
+/// ミニグラフ（spark）をセル矩形へ描く。
+#[allow(clippy::too_many_arguments)]
+unsafe fn paint_spark(
+    hdc: HDC,
+    cell: &RECT,
+    dpi: i32,
+    pal: &Palette,
+    values: &[f32],
+    fg: &str,
+    track: &str,
+    style: &str,
+    min_o: Option<f32>,
+    max_o: Option<f32>,
+) {
+    let sc = |v: i32| v * dpi / 96;
+    let l = cell.left + sc(2);
+    let r = cell.right - sc(2);
+    let t = cell.top + sc(3);
+    let b = cell.bottom - sc(4);
+    if values.is_empty() || r <= l || b <= t {
+        return;
+    }
+    let col = color_or(fg, pal.accent);
+    let tcol = color_or(track, pal.muted);
+
+    // 下端に簡易なベースライン（軸）。
+    let base = RECT { left: l, top: b, right: r, bottom: b + sc(1).max(1) };
+    fill_rect(hdc, &base, tcol);
+
+    // スケール決定（min/max 指定が無ければ values の最小・最大で自動）。
+    let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &v in values {
+        if v.is_finite() {
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+    }
+    if let Some(m) = min_o {
+        lo = m;
+    }
+    if let Some(m) = max_o {
+        hi = m;
+    }
+    if !lo.is_finite() || !hi.is_finite() {
+        return;
+    }
+    let span = (hi - lo).max(1e-6);
+    let w = (r - l) as f32;
+    let h = (b - t) as f32;
+    let n = values.len();
+    let x_at = |i: usize| -> i32 {
+        if n <= 1 {
+            (l + r) / 2
+        } else {
+            l + ((i as f32) / ((n - 1) as f32) * w) as i32
+        }
+    };
+    let y_at = |v: f32| -> i32 {
+        let norm = ((v - lo) / span).clamp(0.0, 1.0);
+        b - (norm * h) as i32
+    };
+
+    match style {
+        "bars" => {
+            let step = (w / n as f32).max(1.0);
+            let bw = (step as i32 - sc(1)).max(1);
+            for (i, &v) in values.iter().enumerate() {
+                let x0 = l + (i as f32 * step) as i32;
+                let y = y_at(v).min(b - 1);
+                let rc = RECT { left: x0, top: y, right: x0 + bw, bottom: b };
+                fill_rect(hdc, &rc, col);
+            }
+        }
+        "area" => {
+            let mut pts: Vec<POINT> = Vec::with_capacity(n + 2);
+            pts.push(POINT { x: x_at(0), y: b });
+            for (i, &v) in values.iter().enumerate() {
+                pts.push(POINT { x: x_at(i), y: y_at(v) });
+            }
+            pts.push(POINT { x: x_at(n - 1), y: b });
+            fill_polygon(hdc, &pts, col);
+        }
+        _ => {
+            if n == 1 {
+                let d = sc(3);
+                let x = x_at(0);
+                let y = y_at(values[0]);
+                fill_ellipse(hdc, x - d / 2, y - d / 2, x + d / 2, y + d / 2, col);
+            } else {
+                let pts: Vec<POINT> = values
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &v)| POINT { x: x_at(i), y: y_at(v) })
+                    .collect();
+                draw_polyline(hdc, &pts, col, sc(1).max(1));
+            }
+        }
+    }
 }
 
 struct Palette {
@@ -322,6 +451,9 @@ unsafe fn paint_widget(
             let cx = (cell.left + cell.right) / 2;
             let cy = (cell.top + cell.bottom) / 2;
             fill_ellipse(hdc, cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2, col);
+        }
+        Widget::Spark { values, fg, track, style, min, max, .. } => {
+            paint_spark(hdc, cell, dpi, pal, values, fg, track, style, *min, *max);
         }
         Widget::Sep => {
             let cx = (cell.left + cell.right) / 2;

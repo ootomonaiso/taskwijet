@@ -1,0 +1,21 @@
+[package]
+name = "tbwidget-sysmon"
+version = "0.1.0"
+edition = "2021"
+description = "Built-in system monitor widget (CPU/RAM/network/clock/battery) for the tbwidget taskbar engine"
+authors = ["ootomonaiso"]
+repository = "https://github.com/ootomonaiso/taskwijet"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "tbwidget-sysmon"
+path = "src/main.rs"
+
+[dependencies]
+tbwidget = { path = "../tbwidget" }
+sysinfo = "0.32"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Power",
+    "Win32_System_SystemInformation",
+] }
