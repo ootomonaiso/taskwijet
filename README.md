@@ -94,7 +94,19 @@ tbwidget-runner.exe --app-id MyApp --state C:\myapp\widget.json
 
 ---
 
-## 1. ビルド
+## 1. 入手 / ビルド
+
+### ビルド不要でそのまま使う
+
+[GitHub Releases](https://github.com/ootomonaiso/taskwijet/releases) から
+`tbwidget-sysmon.exe` / `tbwidget-runner.exe`（または zip）をダウンロードして起動するだけ。
+Rust は不要。タグ `v*` を push すると GitHub Actions が自動でビルドして添付する:
+
+```powershell
+git tag v0.1.0; git push origin v0.1.0
+```
+
+### 自分でビルドする
 
 前提: Rust ツールチェーン（`cargo`）。リポジトリ直下で:
 

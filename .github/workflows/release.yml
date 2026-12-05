@@ -1,0 +1,41 @@
+name: release
+
+# タグ v* を push すると、release ビルドして exe を GitHub Releases に添付する。
+#   例: git tag v0.1.0 && git push origin v0.1.0
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (release)
+        run: cargo build --workspace --release
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\tbwidget-runner.exe dist\
+          Copy-Item target\release\tbwidget-sysmon.exe dist\
+          Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE dist\
+          Compress-Archive -Path dist\* -DestinationPath "taskwijet-$ver-x86_64-windows.zip" -Force
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ver = "${{ github.ref_name }}"
+          gh release create $ver `
+            "taskwijet-$ver-x86_64-windows.zip" `
+            target\release\tbwidget-runner.exe `
+            target\release\tbwidget-sysmon.exe `
+            --title $ver --generate-notes
