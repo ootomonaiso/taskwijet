@@ -126,6 +126,8 @@ curl -X DELETE http://127.0.0.1:8899/state   # 制御を解除し state.json/フ
 - config.json で常時有効化するには `"http_port": 8899`（起動時に1回参照。変更は再起動で反映）。
 - CORS 許可済みなのでブラウザの `fetch` からも叩ける。
 
+すぐ動くプロデューサ例（システム情報・天気・GitHub 通知）は [`examples/`](examples/) を参照。
+
 ---
 
 ## 1. 入手 / ビルド
